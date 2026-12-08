@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug the kernel on QEMU",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "qemu",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/kernel/cortex-microkernel.elf",
+      "cpu": "cortex-m4",
+      "machine": "mps2-an386",
+      "serverArgs": ["-no-reboot"],
+      "runToEntryPoint": "main",
+      "preLaunchTask": "build"
+    },
+    {
+      "name": "Debug the open probe on QEMU",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "qemu",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/probe-${fileBasenameNoExtension}/cortex-microkernel.elf",
+      "cpu": "cortex-m4",
+      "machine": "mps2-an386",
+      "serverArgs": ["-no-reboot"],
+      "runToEntryPoint": "main",
+      "preLaunchTask": "build the open probe"
+    }
+  ]
+}
