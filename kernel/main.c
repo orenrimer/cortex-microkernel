@@ -1,0 +1,242 @@
+// The kernel starts here. For now it only shows that the build, the startup code and
+// the debug output work. Replace the body as the milestones go on.
+#include "boot.h"
+#include "regs.h"
+#include "uart.h"
+#include "config.h"
+#include "TCB.h"
+#include "../tasks/tasks.h"
+
+
+#define IDLE_STACK_BYTES   512u
+#define TASK1_STACK_BYTES  1024u
+
+
+// Each task's stack is a global array. uint32_t keeps it aligned to 4 bytes.
+static uint32_t idle_stack[IDLE_STACK_BYTES / sizeof(uint32_t)];
+static uint32_t task1_stack[TASK1_STACK_BYTES / sizeof(uint32_t)];
+
+// The task table: one row per task.
+static const TASK_ENTRY task_table[] = {
+    {
+        .task_handler   = idle_task,
+        .pStackLimit = idle_stack,
+        .stackSize   = sizeof(idle_stack),
+        .period      = 0u,              // the idle task never sleeps
+        .priority    = 0u,              // lowest
+        .name        = "idle",
+    },
+    {
+        .task_handler   = task1,
+        .pStackLimit = task1_stack,
+        .stackSize   = sizeof(task1_stack),
+        .period      = 10u,
+        .priority    = 1u,
+        .name        = "task1",
+    },
+};
+
+#define TASK_COUNT  (sizeof(task_table) / sizeof(task_table[0]))
+
+_Static_assert(TASK_COUNT <= MAX_TASKS, "number of task exceeded MAX_TASKS");
+
+
+// One TCB per row of the task table. Filled in by init_tasks().
+static TCB task_blocks[TASK_COUNT];
+
+static TCB* curr_task;
+
+
+// Fill in each TCB from its row in the task table.
+static void init_tasks(void) {
+  for (uint32_t i = 0; i < TASK_COUNT; i++) {
+    const TASK_ENTRY* t = &task_table[i];
+    TCB* tcb = &task_blocks[i];
+
+    tcb->task_data = t;
+    // The stack grows down, so it starts at the highest address: limit + size.
+    tcb->pTopOfStack = (uint32_t*)((uint32_t)t->pStackLimit + t->stackSize);
+    tcb->state = READY;             // every task's first period starts at tick 0
+    tcb->wakeTick = 0u;
+    tcb->missedDeadlines = 0u;
+  }
+}
+
+
+// set the PendSV and SysTick priorities
+static void init_priority(void) {
+  SCB_SHPR3 = (PRIO_FIELD(PRIO_SYSTICK) << SCB_SHPR3_SYSTICK_POS)
+            | (PRIO_FIELD(PRIO_PENDSV) << SCB_SHPR3_PENDSV_POS);
+  uart_printf("SHPR3: %x\n", SCB_SHPR3);
+}
+
+
+// What a task's saved state looks like on its stack, from the lowest address up:
+// R4-R11, saved by the PendSV handler, then the exception frame, saved by the CPU.
+#define CONTEXT_FRAME_WORDS     8u      // R4 to R11
+#define TASK_FRAME_WORDS    (CONTEXT_FRAME_WORDS + EXC_FRAME_WORDS)
+#define TASK_FRAME_BYTES    (TASK_FRAME_WORDS * sizeof(uint32_t))
+
+// A task's function must never return. If it does, it lands here and stays.
+// Later this calls the exit system call.
+static void task_returned(void) {
+  for (;;) {
+  }
+}
+
+// Write a first saved state onto each task's stack, as if the task had been
+// interrupted just before its first instruction.
+static void init_tasks_stack(void) {
+  for (uint32_t i = 0; i < TASK_COUNT; i++) {
+    const TASK_ENTRY *t = &task_table[i];
+    TCB *tcb = &task_blocks[i];
+
+    if (t->stackSize < TASK_FRAME_BYTES) {
+      uart_printf("task %s: stack too small\n", t->name);
+      halt();
+    }
+
+    uint32_t *pStack = tcb->pTopOfStack;
+
+    // The exception frame
+    *(--pStack) = XPSR_T;                                   // xPSR
+    *(--pStack) = (uint32_t)t->task_handler & ~1u;          // PC: the task's first instruction, bit 0 clear
+    *(--pStack) = (uint32_t)task_returned;                  // LR: where the task goes if it returns
+    
+    // R12, R3, R2, R1, R0, R11 down to R4
+    for (uint32_t j = 0; j < EXC_FRAME_WORDS + CONTEXT_FRAME_WORDS - 3u; j++) {   
+      *(--pStack) = 0u;
+    }
+
+    tcb->pTopOfStack = pStack;
+  }
+}
+
+
+// Clock cycles in one tick, minus 1: the counter counts from this value down to 0.
+#define TICK_RELOAD     ((SYSTEM_CLOCK_HZ / TICK_HZ) - 1u)
+
+_Static_assert(TICK_RELOAD <= SYST_RVR_MAX, "one tick is too long for the SysTick reload value");
+
+// Global tick count
+static volatile uint32_t tick_count;
+
+// Start the tick. Called from SVC_Handler, which the tick can't interrupt: the first tick
+// is then handled only after the first task has started.
+__attribute__((used)) static void init_sys_tick(void) {
+  SYST_RVR = TICK_RELOAD;
+  SYST_CVR = 0u;            // any write clears it, so the first tick is a full one
+  SYST_CSR = SYST_CSR_CLKSOURCE | SYST_CSR_TICKINT | SYST_CSR_ENABLE;
+}
+
+// Temporary, until a test decides when to stop: the run ends after this many ticks.
+#define RUN_TICKS   50u
+
+// Runs once per tick.
+void SysTick_Handler(void) {
+  tick_count++;
+
+  if (tick_count >= RUN_TICKS) {
+    uart_printf("ticks: %u\n", tick_count);
+    uart_puts("kernel: halt\n");
+    halt();
+  }
+
+  // request a task switch. PendSV runs when this handler returns.
+  SCB_ICSR = SCB_ICSR_PENDSVSET;
+}
+
+
+__attribute__((naked)) void SVC_Handler(void) {
+   __asm volatile(
+                "bl init_sys_tick \n"
+                "bl pick_next_task \n"
+                "ldmia r0!, {r4-r11} \n"
+                "msr psp, r0 \n"
+
+                "mrs r0, control \n"
+                "orr r0, r0, #1 \n"            // bit 0: unprivileged
+                "msr control, r0 \n"
+                "isb \n"
+                "ldr lr, =0xFFFFFFFD \n"       // EXC_RETURN: to Thread mode, on PSP
+                "bx lr"
+              );
+}
+
+
+__attribute__((used)) static uint32_t* pick_next_task(void) {
+  curr_task = &task_blocks[0];
+  
+  for (uint32_t i = 1; i < TASK_COUNT; i++) {
+    TCB* tcb = &task_blocks[i];
+
+    if (tcb->state == READY && tcb->task_data->priority > curr_task->task_data->priority){
+        curr_task = &task_blocks[i];
+    }
+  }
+
+  curr_task->state = RUNNING;
+  return curr_task->pTopOfStack;
+}
+
+
+__attribute__((used)) static void tcb_save_context(uint32_t* psp) {
+  curr_task->pTopOfStack = psp;
+
+  // A task that is still RUNNING was preempted: it stays ready, to get the CPU back later.
+  // A task that asked to sleep is already BLOCKED here, and must stay that way.
+  if (curr_task->state == RUNNING) {
+    curr_task->state = READY;
+  }
+}
+
+
+
+__attribute__((naked)) void PendSV_Handler (void) {
+  __asm volatile(
+                "push {r1, lr} \n"
+                "mrs r0, psp \n"
+                "stmdb r0!, {r4-r11} \n"
+
+                "bl tcb_save_context \n"
+                "bl pick_next_task \n"
+
+                "ldmia r0!, {r4-r11} \n"
+                "msr psp, r0 \n"
+
+                "pop {r1, lr} \n"
+                "bx lr"
+              );
+}
+
+
+int main(void) {
+  uart_puts("kernel: boot\n");
+  uart_printf("MPU regions: %u\n", (MPU_TYPE >> 8) & 0xffu);
+  uart_printf("main stack top: %x\n", (uint32_t)&_estack);
+
+  init_priority();
+
+  init_tasks();
+
+  init_tasks_stack();
+
+  // list the tasks
+  for (uint32_t i = 0; i < TASK_COUNT; i++) {
+    const TCB *tcb = &task_blocks[i];
+    const TASK_ENTRY *t = tcb->task_data;
+    uart_printf("task %u: %s, priority %u, period %u, stack %x to %x, saved sp %x\n",
+                i, t->name, t->priority, t->period,
+                (uint32_t)t->pStackLimit, (uint32_t)t->pStackLimit + t->stackSize,
+                (uint32_t)tcb->pTopOfStack);
+    uart_printf("  frame: pc %x, lr %x, xpsr %x\n",
+                tcb->pTopOfStack[TASK_FRAME_WORDS - 2u], tcb->pTopOfStack[TASK_FRAME_WORDS - 3u],
+                tcb->pTopOfStack[TASK_FRAME_WORDS - 1u]);
+  }
+
+  // start the tick and the first task. This never returns.
+  __asm volatile("svc #1");
+
+  for (;;) {
+  }
+}

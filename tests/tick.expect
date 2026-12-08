@@ -1,0 +1,6 @@
+# The first task starts, the tick runs, and the kernel ends by itself after 50 ticks.
+kernel: boot
+task1: started
+ticks: 50
+kernel: halt
+!unhandled exception
