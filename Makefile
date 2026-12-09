@@ -31,7 +31,9 @@ ifdef P
   SRC := $(BASE) probes/$(P).c
 else
   OUT := build/$(if $(TEST),test-$(TEST),kernel)
-  SRC := $(BASE) $(wildcard kernel/*.c tasks/*.c tests/*.c)
+  # A test's own code, tests/NAME.c, is part of that test's build only. Not every test
+  # has such a file, and the normal kernel has no test code at all.
+  SRC := $(BASE) $(wildcard kernel/*.c tasks/*.c) $(if $(TEST),$(wildcard tests/$(TEST).c))
   CFLAGS += $(if $(TEST),-DTEST_$(TEST))
 endif
 
