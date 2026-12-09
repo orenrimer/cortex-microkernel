@@ -17,7 +17,9 @@
 static uint32_t idle_stack[IDLE_STACK_BYTES / sizeof(uint32_t)];
 static uint32_t task1_stack[TASK1_STACK_BYTES / sizeof(uint32_t)];
 
-// The task table: one row per task.
+
+// The task table: one row per task. Row 0 must be the idle task.
+// check_task_table() checks the rules for the rows at startup.
 static const TASK_ENTRY task_table[] = {
     {
         .task_handler   = idle_task,
@@ -46,6 +48,26 @@ _Static_assert(TASK_COUNT <= MAX_TASKS, "number of task exceeded MAX_TASKS");
 static TCB task_blocks[TASK_COUNT];
 
 static TCB* curr_task;
+
+
+// Check the rules for the task table, runs once at startup, and halts on a bad row.
+static void check_task_table(void) {
+  // the idle task: priority and period must be 0
+  if (task_table[0].priority != 0u || task_table[0].period != 0u) {
+    uart_puts("task table: the idle task must have priority 0 and period 0\n");
+    halt();
+  }
+
+  //every other task: priority above 0 (idle must be the lowest) and period above 0
+  for (uint32_t i = 1; i < TASK_COUNT; i++) {
+    const TASK_ENTRY* t = &task_table[i];
+
+    if (t->priority == 0u || t->period == 0u) {
+      uart_printf("task table: task %s must have a priority and a period above 0\n", t->name);
+      halt();
+    }
+  }
+}
 
 
 // Fill in each TCB from its row in the task table.
@@ -252,7 +274,10 @@ __attribute__((naked)) void SVC_Handler(void) {
 
 
 __attribute__((used)) static uint32_t* pick_next_task(void) {
-  curr_task = &task_blocks[0];
+  // Start from the task that was running, if it can still run: between tasks of equal
+  // priority it keeps the CPU (no time slicing). Otherwise (first pick, or it is blocked or stopped) start
+  // from the idle task, which can always run.
+  curr_task = (curr_task != 0 && curr_task->state == READY) ? curr_task : &task_blocks[0];
   
   for (uint32_t i = 1; i < TASK_COUNT; i++) {
     TCB* tcb = &task_blocks[i];
@@ -302,6 +327,8 @@ int main(void) {
   uart_printf("main stack top: %x\n", (uint32_t)&_estack);
 
   init_priority();
+
+  check_task_table();
 
   init_tasks();
 
