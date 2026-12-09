@@ -49,6 +49,9 @@ static TCB task_blocks[TASK_COUNT];
 
 static TCB* curr_task;
 
+// Global tick count
+static volatile uint32_t tick_count;
+
 
 // Check the rules for the task table, runs once at startup, and halts on a bad row.
 static void check_task_table(void) {
@@ -141,8 +144,6 @@ static void init_tasks_stack(void) {
 
 _Static_assert(TICK_RELOAD <= SYST_RVR_MAX, "one tick is too long for the SysTick reload value");
 
-// Global tick count
-static volatile uint32_t tick_count;
 
 // Start the tick. Called from SVC_Handler, which the tick can't interrupt: the first tick
 // is then handled only after the first task has started.
@@ -161,12 +162,22 @@ void SysTick_Handler(void) {
 
   if (tick_count >= RUN_TICKS) {
     uart_printf("ticks: %u\n", tick_count);
+    for (uint32_t i = 1; i < TASK_COUNT; i++) {
+      uart_printf("%s: missed %u\n", task_blocks[i].task_data->name, task_blocks[i].missedDeadlines);
+    }
     uart_puts("kernel: halt\n");
     halt();
   }
 
   for (uint32_t i = 1 ; i < TASK_COUNT ; i++) {
     TCB* tcb = &task_blocks[i];
+    uint32_t period = tcb->task_data->period;
+
+    // if a new period starts on exactly this tick, and the task is
+    // still running or still waiting for its turn, it did not finish its last period.
+    if (tick_count % period == 0 && tcb->state != BLOCKED && tcb->state != STOPPED) {
+      tcb->missedDeadlines++;
+    } 
 
     // check which tasks needs to be unblocked
     if (tcb->wakeTick <= tick_count && tcb->state == BLOCKED) {
