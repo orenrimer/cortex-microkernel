@@ -262,6 +262,13 @@ __attribute__((naked)) void SVC_Handler(void) {
 
 
 __attribute__((used)) static uint32_t* pick_next_task(void) {
+  // The pick is valid only after tcb_save_context(), which turns a RUNNING task into READY.
+  // A task that is still RUNNING here means a caller skipped the save which is a kernel bug.
+  if (curr_task != 0 && curr_task->state == RUNNING) {
+    uart_puts("kernel: pick_next_task called before the context was saved\n");
+    halt();
+  }
+
   // Start from the task that was running, if it can still run: between tasks of equal
   // priority it keeps the CPU (no time slicing). Otherwise (first pick, or it is blocked or stopped) start
   // from the idle task, which can always run.
