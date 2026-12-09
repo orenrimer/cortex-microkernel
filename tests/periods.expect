@@ -1,0 +1,28 @@
+# Two periodic tasks: fast (period 10, higher priority) and slow (period 30).
+# Each runs once per period, the fast one preempts the slow one, nobody is late.
+# The run ends at tick 95. See tests/periods.c.
+kernel: boot
+# tick 0: both start. The higher priority goes first.
+fast: run 1
+slow: run 1
+# tick 10: the fast task takes the CPU from the slow one, which then sees it and sleeps.
+fast: run 2
+slow: preempted 1
+# tick 20: only the fast task. Tick 30: both again.
+fast: run 3
+fast: run 4
+slow: run 2
+fast: run 5
+slow: preempted 2
+# tick 90: the last period of each inside the run.
+fast: run 10
+slow: run 4
+ticks: 95
+fast: missed 0
+slow: missed 0
+kernel: halt
+!fast: run 11
+!slow: run 5
+!slow: preempted 4
+!stopped
+!unhandled exception

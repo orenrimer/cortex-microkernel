@@ -3,10 +3,14 @@
 One test = one build of the kernel plus one QEMU run.
 
 - `tests/NAME.expect` describes what the output must contain.
-- The runner builds the kernel with `make TEST=NAME`. That adds `-DTEST_NAME` to the
-  compiler flags, so kernel or task code can do `#ifdef TEST_NAME`.
-- Test code that doesn't belong in the kernel goes in `tests/*.c`. Those files are part of
-  every kernel build, so wrap their content in `#ifdef TEST_NAME`.
+- The runner builds the kernel with `make TEST=NAME`, into `build/test-NAME/`. That also
+  adds `-DTEST_NAME` to the compiler flags. No code uses it today.
+- A test's own code goes in `tests/NAME.c`. That file is compiled only in the build of
+  test `NAME`. The normal kernel (`make`, `make run`) contains no test code.
+- A test that needs its own tasks defines them in `tests/NAME.c` and puts them in a task
+  table of its own with `TEST_TASK_TABLE(...)` from `tests/test_table.h`. That table
+  replaces the normal one (`tasks/task_table.c`) for that build. The kernel is the same
+  code in every build: don't add `#ifdef TEST_NAME` to `kernel/`.
 
 ## The .expect file
 

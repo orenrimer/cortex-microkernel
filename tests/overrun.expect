@@ -1,0 +1,15 @@
+# A task overruns its period on purpose (period 20, busy from tick 0 to tick 50).
+# It skipped the periods that started at ticks 20 and 40: 2 misses. After that it is
+# on time, and the counter stays at 2. See tests/overrun.c.
+kernel: boot
+late: overrun over
+# woken at ticks 60 and 80
+late: on time 1
+late: on time 2
+ticks: 95
+clock: missed 0
+late: missed 2
+kernel: halt
+!late: on time 3
+!stopped
+!unhandled exception

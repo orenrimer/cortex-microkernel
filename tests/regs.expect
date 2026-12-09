@@ -1,0 +1,20 @@
+# The context switch keeps R4-R11. Task a (period 10, higher priority) and task b
+# (period 30) each fill the eight registers with their own pattern, let the other run,
+# and check them. The run ends at tick 95. See tests/regs.c.
+kernel: boot
+# tick 10: a wakes from its sleep and checks. Then b, which a just preempted, checks.
+a: registers ok 1
+b: registers ok 1
+# tick 40
+a: registers ok 4
+b: registers ok 2
+# tick 70
+a: registers ok 7
+b: registers ok 3
+# tick 90
+a: registers ok 9
+ticks: 95
+kernel: halt
+!registers wrong
+!stopped
+!unhandled exception
