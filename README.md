@@ -5,9 +5,10 @@ memory and time budget, and reach the kernel only through checked system calls. 
 QEMU (machine `mps2-an386`) with an automatic test suite.
 
 Work in progress. So far: startup code, a linker script, debug output, a build, a test
-runner, and the first part of the scheduler. A fixed task table, a 1 ms tick, a context
-switch in PendSV, and the first task started unprivileged on its own stack. Memory
-protection, system calls, fault handling and time budgets are not written yet.
+runner, and most of the scheduler. A fixed task table, a 1 ms tick, a context switch in
+PendSV, tasks that run unprivileged on their own stacks, and a first system call through
+`SVC`: sleep until the next period. A task that makes an unknown call is stopped. Memory
+protection, the other system calls, fault handling and time budgets are not written yet.
 
 ## Install (once), on macOS
 
@@ -47,8 +48,17 @@ Expected output of `make run` (the task list in the middle is left out here):
     SHPR3: 0x80F00000
     ...
     task1: started
+    task1: running
+    idle: started
+    task1: running
+    task1: running
+    task1: running
+    task1: running
     ticks: 50
     kernel: halt
+
+`task1` has a period of 10 ticks, so it prints once every 10 ticks and sleeps in between.
+The idle task runs while it sleeps.
 
 If a program doesn't halt, stop QEMU with Ctrl-C.
 

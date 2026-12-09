@@ -34,6 +34,13 @@
 // The exception frame: the 8 words the CPU pushes on exception entry and pops on return.
 // From the lowest address up: R0, R1, R2, R3, R12, LR, PC, xPSR.
 #define EXC_FRAME_WORDS         8u
+#define EXC_FRAME_PC            6u            // index of the stacked PC in the frame
+
+// EXC_RETURN: the value in LR while a handler runs. It says where the handler returns to.
+#define EXC_RETURN_SP           (1u << 2)     // 1 = the interrupted code used PSP (a task), 0 = MSP
+
+// The svc instruction is 16 bits: 0xDF in the high byte, the call number in the low byte.
+#define SVC_NUMBER_MASK         0xFFu
 #define XPSR_T                  (1u << 24)    // Thumb bit. Must be 1
 
 // SysTick

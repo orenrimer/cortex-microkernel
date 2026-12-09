@@ -5,7 +5,8 @@
 #include "uart.h"
 #include "config.h"
 #include "TCB.h"
-#include "../tasks/tasks.h"
+#include "main.h"
+#include "tasks.h"
 
 
 #define IDLE_STACK_BYTES   512u
@@ -142,13 +143,89 @@ void SysTick_Handler(void) {
     halt();
   }
 
+  for (uint32_t i = 1 ; i < TASK_COUNT ; i++) {
+    TCB* tcb = &task_blocks[i];
+
+    // check which tasks needs to be unblocked
+    if (tcb->wakeTick <= tick_count && tcb->state == BLOCKED) {
+      tcb->state = READY;
+    }
+  }
+
   // request a task switch. PendSV runs when this handler returns.
   SCB_ICSR = SCB_ICSR_PENDSVSET;
 }
 
 
+void sleep_until_next_period(void) {
+  __asm volatile("svc #1");     // SVC_SLEEP
+}
+
+
+__attribute__((used)) static void sleep_until_next_period_helper(void){
+  uint32_t period = curr_task->task_data->period;
+
+  // A task with no period (the idle task) can't sleep
+  if (period == 0u) {
+    return;
+  }
+
+  // set the wake time to the next periodic 
+  curr_task->wakeTick = tick_count - (tick_count % period) + period;
+  // mark it as blocked
+  curr_task->state = BLOCKED;
+  // request a context switch
+  SCB_ICSR = SCB_ICSR_PENDSVSET;
+}
+
+
+// A task did something it may not do. Stop it for good and request a switch.
+__attribute__((used)) static void stop_current_task(void) {
+  uart_printf("task %s: stopped\n", curr_task->task_data->name);
+  curr_task->state = STOPPED;
+  SCB_ICSR = SCB_ICSR_PENDSVSET;
+}
+
+
+uint32_t SVC_Handler_c(uint32_t* frame, uint32_t exc_return_val) {
+  // get the svc instruction from the last instruction before the handler mode entry
+  uint16_t* pSVC = (uint16_t*)frame[EXC_FRAME_PC] - 1;
+  uint16_t svc_num  = *pSVC & SVC_NUMBER_MASK;
+
+  // a task that tries to call the init steps
+  if ((exc_return_val &  EXC_RETURN_SP) && svc_num == SVC_INIT) {
+    return SVC_INVALID;
+  }
+
+  // an invalid svc number
+  if (svc_num >= SVC_INVALID) {
+    return SVC_INVALID;
+  }
+
+  return (uint32_t)svc_num;
+}
+
+// Verify the SVC number match the assembly code below.
+_Static_assert(SVC_INIT == 0 && SVC_SLEEP == 1, "update the digits in SVC_Handler and in the svc instructions");
+
 __attribute__((naked)) void SVC_Handler(void) {
    __asm volatile(
+                "tst lr, #4 \n"
+                "ite eq \n"
+                "mrseq r0, msp \n"
+                "mrsne r0, psp \n"
+                "mov r1, lr \n"
+                "push {r4, lr}\n"
+
+                "bl SVC_Handler_c \n"
+                "cmp r0, #0 \n"                // SVC_INIT
+                "beq init \n"
+                "cmp r0, #1 \n"                // SVC_SLEEP
+                "beq switch \n"
+                "b invalid \n"                 // SVC_INVALID, and anything else
+
+                "init: \n"                     // first task startup - set the mode into unprivileged with psp
+                "pop {r4, lr} \n"              // undo the push above. LR is replaced below
                 "bl init_sys_tick \n"
                 "bl pick_next_task \n"
                 "ldmia r0!, {r4-r11} \n"
@@ -159,7 +236,17 @@ __attribute__((naked)) void SVC_Handler(void) {
                 "msr control, r0 \n"
                 "isb \n"
                 "ldr lr, =0xFFFFFFFD \n"       // EXC_RETURN: to Thread mode, on PSP
-                "bx lr"
+                "bx lr \n"
+
+                "switch: \n"                   // a task is already running - just block it
+                "bl sleep_until_next_period_helper \n"
+                "pop {r4, lr} \n"
+                "bx lr \n"
+
+                "invalid: \n"                 // a call the task may not make - stop it
+                "bl stop_current_task \n"
+                "pop {r4, lr} \n"
+                "bx lr \n"
               );
 }
 
@@ -189,7 +276,6 @@ __attribute__((used)) static void tcb_save_context(uint32_t* psp) {
     curr_task->state = READY;
   }
 }
-
 
 
 __attribute__((naked)) void PendSV_Handler (void) {
@@ -235,8 +321,7 @@ int main(void) {
   }
 
   // start the tick and the first task. This never returns.
-  __asm volatile("svc #1");
+  __asm volatile("svc #0");     // SVC_INIT
 
-  for (;;) {
-  }
+  for (;;) {}
 }
