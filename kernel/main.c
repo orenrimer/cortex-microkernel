@@ -85,6 +85,7 @@ static void task_returned(void) {
   }
 }
 
+
 // Write a first saved state onto each task's stack, as if the task had been
 // interrupted just before its first instruction.
 static void init_tasks_stack(void) {
@@ -167,16 +168,25 @@ void SysTick_Handler(void) {
 }
 
 
-void sleep_until_next_period(void) {
-  __asm volatile("svc #1");     // SVC_SLEEP
+uint32_t sleep_until_next_period(void) {
+  uint32_t status;
+
+  __asm volatile(
+                "svc #1 \n"   // SVC_SLEEP
+                "mov %0, r0 \n"
+                : "=r"(status) 
+                : : "r0"
+              );     
+  return status;
 }
 
 
-__attribute__((used)) static void sleep_until_next_period_helper(void){
+static void sys_sleep_until_next_period(uint32_t* frame){
   uint32_t period = curr_task->task_data->period;
 
   // A task with no period (the idle task) can't sleep
   if (period == 0u) {
+    frame[0] = SVC_ERR_REFUSED;
     return;
   }
 
@@ -186,38 +196,103 @@ __attribute__((used)) static void sleep_until_next_period_helper(void){
   curr_task->state = BLOCKED;
   // request a context switch
   SCB_ICSR = SCB_ICSR_PENDSVSET;
+  frame[0] = SVC_OK;
 }
 
 
-// A task did something it may not do. Stop it for good and request a switch.
-__attribute__((used)) static void stop_current_task(void) {
+void stop_task(void) {
+  __asm volatile("svc #3");     // SVC_STOP
+}
+
+
+// Stop the running task for good and request a switch. Two ways lead here: the task
+// asked to end (the stop call), or it made a call it may not make.
+// The idle task is never stopped: the scheduler needs it to be able to run.
+static void sys_stop_current_task(void) {
+  if (curr_task->task_data->period == 0) {
+    return;
+  }
+
   uart_printf("task %s: stopped\n", curr_task->task_data->name);
   curr_task->state = STOPPED;
   SCB_ICSR = SCB_ICSR_PENDSVSET;
 }
 
 
+uint32_t get_tick_count(uint32_t* outTickCount) {
+  uint32_t status;
+  uint32_t tick;
+
+  __asm volatile(
+                "svc #2 \n"   // SVC_GET_TICK
+                "mov %0, r0 \n"
+                "mov %1, r1" 
+                : "=r"(status), "=r"(tick)
+                : : "r0", "r1"
+                );
+
+  *outTickCount = tick;
+  return status;
+}
+
+
+// The task finds the status in R0 and the tick in R1: the CPU loads both from the frame.
+static void sys_get_tick(uint32_t* frame) {
+  frame[0] = SVC_OK;
+  frame[1] = tick_count;
+}
+
+
+// What SVC_Handler_c tells the assembly in SVC_Handler to do next. A private signal
+// between the two: it never reaches a task.
+typedef enum {
+  SVC_NEXT_RETURN           = 0,   // the call was handled (or refused): pop and return
+  SVC_NEXT_START_FIRST_TASK = 1    // SVC_INIT from main: go to the init branch
+} SVC_NEXT;
+
+
+// Every svc ends up here. It finds which call was made, runs it, and tells the assembly
+// what to do next (SVC_NEXT). A call's status goes to the task through the frame, not
+// through this function's return value.
+//   frame: the 8 registers the CPU pushed on svc entry (R0 first)
+//   exc_return_val: EXC_RETURN, which says whether the svc came from a task or from main
 uint32_t SVC_Handler_c(uint32_t* frame, uint32_t exc_return_val) {
-  // get the svc instruction from the last instruction before the handler mode entry
+  // The call number is in the svc instruction itself: the one just before the stacked PC
   uint16_t* pSVC = (uint16_t*)frame[EXC_FRAME_PC] - 1;
   uint16_t svc_num  = *pSVC & SVC_NUMBER_MASK;
 
-  // a task that tries to call the init steps
-  if ((exc_return_val &  EXC_RETURN_SP) && svc_num == SVC_INIT) {
-    return SVC_INVALID;
+  switch (svc_num)
+  {
+  case SVC_INIT:
+    // Only main may start the first task. From a task it is a call it may not make.
+    if ((exc_return_val &  EXC_RETURN_SP)) {
+      sys_stop_current_task(); 
+      return SVC_NEXT_RETURN;
+    } 
+    return SVC_NEXT_START_FIRST_TASK;
+  case SVC_SLEEP:
+    sys_sleep_until_next_period(frame);
+    break;
+  case SVC_GET_TICK:
+    sys_get_tick(frame);
+    break;
+  case SVC_STOP:
+    sys_stop_current_task();
+    break;
+  default:
+    sys_stop_current_task();
+    break;
   }
 
-  // an invalid svc number
-  if (svc_num >= SVC_INVALID) {
-    return SVC_INVALID;
-  }
-
-  return (uint32_t)svc_num;
+  return SVC_NEXT_RETURN;
 }
 
-// Verify the SVC number match the assembly code below.
-_Static_assert(SVC_INIT == 0 && SVC_SLEEP == 1, "update the digits in SVC_Handler and in the svc instructions");
+// The assembly in SVC_Handler compares the return value of SVC_Handler_c with a bare
+// digit. This ties that digit to the enum.
+_Static_assert(SVC_NEXT_RETURN == 0 && SVC_NEXT_START_FIRST_TASK == 1, 
+              "update the digit in the cmp in SVC_Handler");
 
+        
 __attribute__((naked)) void SVC_Handler(void) {
    __asm volatile(
                 "tst lr, #4 \n"
@@ -228,34 +303,24 @@ __attribute__((naked)) void SVC_Handler(void) {
                 "push {r4, lr}\n"
 
                 "bl SVC_Handler_c \n"
-                "cmp r0, #0 \n"                // SVC_INIT
+                "cmp r0, #1 \n"                // 1 is SVC_NEXT_START_FIRST_TASK
                 "beq init \n"
-                "cmp r0, #1 \n"                // SVC_SLEEP
-                "beq switch \n"
-                "b invalid \n"                 // SVC_INVALID, and anything else
 
+                "svc_exit: \n"                // the way out for every call but init
+                "pop {r4, lr} \n"             // undo the push at the top, which gives the
+                "bx lr \n"                    // task its R4 back and restores EXC_RETURN
+                
                 "init: \n"                     // first task startup - set the mode into unprivileged with psp
                 "pop {r4, lr} \n"              // undo the push above. LR is replaced below
                 "bl init_sys_tick \n"
                 "bl pick_next_task \n"
                 "ldmia r0!, {r4-r11} \n"
                 "msr psp, r0 \n"
-
                 "mrs r0, control \n"
                 "orr r0, r0, #1 \n"            // bit 0: unprivileged
                 "msr control, r0 \n"
                 "isb \n"
                 "ldr lr, =0xFFFFFFFD \n"       // EXC_RETURN: to Thread mode, on PSP
-                "bx lr \n"
-
-                "switch: \n"                   // a task is already running - just block it
-                "bl sleep_until_next_period_helper \n"
-                "pop {r4, lr} \n"
-                "bx lr \n"
-
-                "invalid: \n"                 // a call the task may not make - stop it
-                "bl stop_current_task \n"
-                "pop {r4, lr} \n"
                 "bx lr \n"
               );
 }
