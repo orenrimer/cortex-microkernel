@@ -1,6 +1,8 @@
 #ifndef MAIN_H
 #define MAIN_H
 
+#include <stdint.h>
+
 // The calls a task may make to the kernel. Each one executes an svc instruction.
 
 // Every call returns a status, one of SVC_STATUS in config.h. SVC_OK means it worked.

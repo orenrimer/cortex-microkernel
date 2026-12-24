@@ -37,6 +37,23 @@ static void check_task_table(void) {
     halt();
   }
 
+  // every task's stack, idle too, must fit one MPU region
+  for (uint32_t i = 0; i < task_count; i++) {
+    const TASK_ENTRY* t = &task_table[i];
+    uint32_t size = t->stackSize;
+
+    // a power of 2 has a single bit set, so size & (size - 1) is 0
+    if (size == 0u || (size & (size - 1u)) != 0u) {
+      uart_printf("task table: task %s: the stack size must be a power of 2\n", t->name);
+      halt();
+    }
+
+    if ((uint32_t)t->pStackLimit % size != 0u) {
+      uart_printf("task table: task %s: the stack must start at a multiple of its size\n", t->name);
+      halt();
+    }
+  }
+
   //every other task: priority above 0 (idle must be the lowest) and period above 0
   for (uint32_t i = 1; i < task_count; i++) {
     const TASK_ENTRY* t = &task_table[i];

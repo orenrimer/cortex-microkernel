@@ -49,7 +49,6 @@ Expected output of `make run` (the task list in the middle is left out here):
     ...
     task1: started
     task1: running
-    idle: started
     task1: running
     task1: running
     task1: running

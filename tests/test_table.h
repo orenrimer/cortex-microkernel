@@ -30,9 +30,12 @@ extern const uint32_t run_ticks;
 
 #define TEST_TASK_TABLE_CALLS(high_fn, high_name, high_period, high_calls,              \
                               low_fn, low_name, low_period, low_calls)                  \
-    static uint32_t test_idle_stack[TEST_IDLE_STACK_BYTES / sizeof(uint32_t)];          \
-    static uint32_t test_high_stack[TEST_TASK_STACK_BYTES / sizeof(uint32_t)];          \
-    static uint32_t test_low_stack[TEST_TASK_STACK_BYTES / sizeof(uint32_t)];           \
+    static uint32_t test_idle_stack[TEST_IDLE_STACK_BYTES / sizeof(uint32_t)]           \
+        __attribute__((aligned(TEST_IDLE_STACK_BYTES)));                                \
+    static uint32_t test_high_stack[TEST_TASK_STACK_BYTES / sizeof(uint32_t)]           \
+        __attribute__((aligned(TEST_TASK_STACK_BYTES)));                                \
+    static uint32_t test_low_stack[TEST_TASK_STACK_BYTES / sizeof(uint32_t)]            \
+        __attribute__((aligned(TEST_TASK_STACK_BYTES)));                                \
     const TASK_ENTRY task_table[] = {                                                   \
         { .task_handler = idle_task, .pStackLimit = test_idle_stack,                    \
           .stackSize = sizeof(test_idle_stack), .period = 0u, .priority = 0u,           \

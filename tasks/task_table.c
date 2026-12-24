@@ -8,9 +8,11 @@
 #define IDLE_STACK_BYTES   512u
 #define TASK1_STACK_BYTES  1024u
 
-// Each task's stack is a global array. uint32_t keeps it aligned to 4 bytes.
-static uint32_t idle_stack[IDLE_STACK_BYTES / sizeof(uint32_t)];
-static uint32_t task1_stack[TASK1_STACK_BYTES / sizeof(uint32_t)];
+// Each task's stack is the only memory it may write, so it must fit one MPU region: the size
+// is a power of 2, and the address is a multiple of the size.
+static uint32_t idle_stack[IDLE_STACK_BYTES / sizeof(uint32_t)] __attribute__((aligned(IDLE_STACK_BYTES)));
+static uint32_t task1_stack[TASK1_STACK_BYTES / sizeof(uint32_t)] __attribute__((aligned(TASK1_STACK_BYTES)));
+
 
 __attribute__((weak)) const TASK_ENTRY task_table[] = {
     {
@@ -28,7 +30,7 @@ __attribute__((weak)) const TASK_ENTRY task_table[] = {
         .stackSize   = sizeof(task1_stack),
         .period      = 10u,
         .priority    = 1u,
-        .allowedCalls = CALLS_DEFAULT,
+        .allowedCalls = CALLS_DEFAULT | CALL_BIT(SVC_WRITE),
         .name        = "task1",
     },
 };
