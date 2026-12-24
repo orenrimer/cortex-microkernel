@@ -12,6 +12,7 @@
 // Without that, the run has the kernel's normal length.
 
 #include <stdint.h>
+#include "config.h"
 #include "task_table.h"
 #include "tasks.h"          // idle_task
 
@@ -28,13 +29,13 @@ extern const uint32_t run_ticks;
     const TASK_ENTRY task_table[] = {                                                   \
         { .task_handler = idle_task, .pStackLimit = test_idle_stack,                    \
           .stackSize = sizeof(test_idle_stack), .period = 0u, .priority = 0u,           \
-          .name = "idle" },                                                             \
+          .allowedCalls = 0u, .name = "idle" },                                         \
         { .task_handler = (high_fn), .pStackLimit = test_high_stack,                    \
           .stackSize = sizeof(test_high_stack), .period = (high_period),                \
-          .priority = 2u, .name = (high_name) },                                        \
+          .priority = 2u, .allowedCalls = CALLS_DEFAULT, .name = (high_name) },         \
         { .task_handler = (low_fn), .pStackLimit = test_low_stack,                      \
           .stackSize = sizeof(test_low_stack), .period = (low_period),                  \
-          .priority = 1u, .name = (low_name) },                                         \
+          .priority = 1u, .allowedCalls = CALLS_DEFAULT, .name = (low_name) },          \
     };                                                                                  \
     const uint32_t task_count = sizeof(task_table) / sizeof(task_table[0])
 

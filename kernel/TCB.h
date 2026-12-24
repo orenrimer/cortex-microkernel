@@ -20,6 +20,7 @@ typedef struct {
     uint32_t stackSize;         // in bytes
     uint32_t period;            // in ticks. The task runs once per period
     uint32_t priority;          // bigger number = higher priority
+    uint32_t allowedCalls;    // which system calls the task may make: bit N is call number N
     const char* name;           // for debug only
 } TASK_ENTRY;
 

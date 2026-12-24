@@ -17,4 +17,9 @@ uint32_t get_tick_count(uint32_t* outTickCount);
 // status. The idle task can't end: for it the call does nothing and returns.
 void stop_task(void);
 
+// Print size bytes, starting at text. At most MAX_WRITE_LENGTH (config.h) in one call.
+// The text must be a string constant or on this task's own stack.
+// Returns SVC_OK, or SVC_ERR_BAD_ARG, and then nothing is printed.
+uint32_t task_write(const char* text, uint32_t size);
+
 #endif // MAIN_H

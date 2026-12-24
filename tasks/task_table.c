@@ -1,6 +1,7 @@
 // The normal task table. See kernel/task_table.h.
 // Both are weak: a test that defines its own table replaces them.
 #include <stdint.h>
+#include "config.h"
 #include "task_table.h"
 #include "tasks.h"
 
@@ -18,6 +19,7 @@ __attribute__((weak)) const TASK_ENTRY task_table[] = {
         .stackSize   = sizeof(idle_stack),
         .period      = 0u,              // the idle task never sleeps
         .priority    = 0u,              // lowest
+        .allowedCalls = 0u,           // it makes no system calls
         .name        = "idle",
     },
     {
@@ -26,6 +28,7 @@ __attribute__((weak)) const TASK_ENTRY task_table[] = {
         .stackSize   = sizeof(task1_stack),
         .period      = 10u,
         .priority    = 1u,
+        .allowedCalls = CALLS_DEFAULT,
         .name        = "task1",
     },
 };

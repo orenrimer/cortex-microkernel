@@ -1,5 +1,6 @@
 // The kernel starts here. For now it only shows that the build, the startup code and
 // the debug output work. Replace the body as the milestones go on.
+#include <stdbool.h>
 #include "boot.h"
 #include "regs.h"
 #include "uart.h"
@@ -243,33 +244,94 @@ static void sys_get_tick(uint32_t* frame) {
 }
 
 
-// What SVC_Handler_c tells the assembly in SVC_Handler to do next. A private signal
-// between the two: it never reaches a task.
+// What SVC_Handler_c tells the assembly in SVC_Handler to do next. A private signal between the two
 typedef enum {
   SVC_NEXT_RETURN           = 0,   // the call was handled (or refused): pop and return
   SVC_NEXT_START_FIRST_TASK = 1    // SVC_INIT from main: go to the init branch
 } SVC_NEXT;
 
 
+// Every call that gets a pointer from a task must first ask if the task may read this memory itsel.
+// The whole range must be in the task's own stack, or the code and constants. 
+static bool task_can_read(uint32_t start, uint32_t size) {
+  uint32_t end = start + size;
+
+  // the addition wrapped around past 0xFFFFFFFF
+  if (end < start) {
+    return false;
+  }
+
+  uint32_t stack_start = (uint32_t)curr_task->task_data->pStackLimit;
+  uint32_t stack_end   = stack_start + curr_task->task_data->stackSize;
+
+  uint32_t code_start = (uint32_t)&_code_start;
+  uint32_t code_end   = (uint32_t)&_etext;
+
+  bool in_stack = start >= stack_start && end <= stack_end;
+  bool in_code  = start >= code_start  && end <= code_end;
+
+  return in_stack || in_code;
+}
+
+
+uint32_t task_write(const char* text, uint32_t size) {
+  uint32_t status;
+  __asm volatile(
+                "mov r0, %1 \n"
+                "mov r1, %2 \n"
+                "svc #4 \n"  
+                "mov %0, r0 \n"
+                : "=r"(status): "r"(text), "r"(size) : "r0", "r1", "memory"
+              );
+  return status;
+}
+
+
+static void sys_write(uint32_t* frame) {
+  uint32_t text = frame[0];
+  uint32_t size = frame[1];
+
+  // a refused call prints nothing.
+  if (size > MAX_WRITE_LENGTH || !task_can_read(text, size)) {
+    frame[0] = SVC_ERR_BAD_ARG;
+    return;
+  }
+
+  uart_write((const char*)text, size);
+  frame[0] = SVC_OK;
+}
+
+
 // Every svc ends up here. It finds which call was made, runs it, and tells the assembly
 // what to do next (SVC_NEXT). A call's status goes to the task through the frame, not
 // through this function's return value.
-//   frame: the 8 registers the CPU pushed on svc entry (R0 first)
-//   exc_return_val: EXC_RETURN, which says whether the svc came from a task or from main
 uint32_t SVC_Handler_c(uint32_t* frame, uint32_t exc_return_val) {
   // The call number is in the svc instruction itself: the one just before the stacked PC
   uint16_t* pSVC = (uint16_t*)frame[EXC_FRAME_PC] - 1;
   uint16_t svc_num  = *pSVC & SVC_NUMBER_MASK;
 
+  // Only main may start the first task.
+  if (svc_num == SVC_INIT && !(exc_return_val & EXC_RETURN_SP)) {
+    return SVC_NEXT_START_FIRST_TASK;
+  }
+
+  // A number that doesn't exist. This comes before the mask check, which uses it as a bit position.
+  if (svc_num >= SVC_INVALID) {
+    frame[0] = SVC_ERR_UNKNOWN;
+    sys_stop_current_task();
+    return SVC_NEXT_RETURN;
+  }
+
+  // A call the task has no permission for. The task is stopped, so only idle, which is
+  // never stopped, gets to see the status.
+  if (!(curr_task->task_data->allowedCalls & CALL_BIT(svc_num))) {
+    frame[0] = SVC_ERR_REFUSED;
+    sys_stop_current_task();
+    return SVC_NEXT_RETURN;
+  }
+
   switch (svc_num)
   {
-  case SVC_INIT:
-    // Only main may start the first task. From a task it is a call it may not make.
-    if ((exc_return_val &  EXC_RETURN_SP)) {
-      sys_stop_current_task(); 
-      return SVC_NEXT_RETURN;
-    } 
-    return SVC_NEXT_START_FIRST_TASK;
   case SVC_SLEEP:
     sys_sleep_until_next_period(frame);
     break;
@@ -278,6 +340,9 @@ uint32_t SVC_Handler_c(uint32_t* frame, uint32_t exc_return_val) {
     break;
   case SVC_STOP:
     sys_stop_current_task();
+    break;
+  case SVC_WRITE:
+    sys_write(frame);
     break;
   default:
     sys_stop_current_task();
