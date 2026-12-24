@@ -27,6 +27,8 @@ Lines are plain text, matched in order. A line that starts with `!` is forbidden
   A run that hits the timeout (5 seconds) fails, even if all the expected text appeared.
 - A task can't call `halt()`: it's a kernel register. The kernel decides when a test ends,
   for example after a number of ticks.
+- A test's tasks follow the rules of any task: print with `task_puts` and `task_put_number`,
+  not with the UART, and don't share global variables. To wait, use `get_tick_count`.
 - QEMU runs with `-icount shift=5`, so a run repeats exactly. Still check ticks and
   outcomes, never instruction or loop counts: those change with the compiler and QEMU.
 - The build uses `-Werror`. A warning in test code fails the test.

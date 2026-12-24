@@ -109,3 +109,9 @@ no change to the Makefile.
   can cover each.
 - **The main stack starts at the top of RAM.**
 - **The task memory blocks aren't in `link.ld` yet.** It's marked with a TODO there.
+
+## Limits
+
+- **The tick counter overflows after about 49.7 days** (32 bits, 1000 ticks per second). The
+  kernel doesn't handle it: around the overflow a task can wake too early, and one period can
+  have the wrong length.

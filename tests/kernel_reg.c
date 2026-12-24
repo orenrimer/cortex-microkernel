@@ -12,16 +12,15 @@
 #include <stdint.h>
 #include "test_table.h"
 #include "regs.h"
-#include "uart.h"
 #include "main.h"
 
 static void attacker_task(void) {
-  uart_puts("attacker: started\n");
+  task_puts("attacker: started\n");
   sleep_until_next_period();
 
-  uart_puts("attacker: writing\n");
+  task_puts("attacker: writing\n");
   SYST_CSR = 0u;
-  uart_puts("attacker: the write worked\n");
+  task_puts("attacker: the write worked\n");
 
   for (;;) {
     sleep_until_next_period();
@@ -30,7 +29,7 @@ static void attacker_task(void) {
 
 static void good_task(void) {
   for (;;) {
-    uart_puts("good: running\n");
+    task_puts("good: running\n");
     sleep_until_next_period();
   }
 }

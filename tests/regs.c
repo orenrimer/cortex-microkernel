@@ -5,22 +5,18 @@
 // run, and then checks that every register still holds its value.
 //
 //   a: period 10, the higher priority. It holds its pattern across a sleep.
-//   b: period 30, the lower priority. It holds its pattern while it works, until task a
-//      has preempted it and run.
+//   b: period 30, the lower priority. It holds its pattern while it works for 10 ticks.
+//      Task a preempts it in that time, so a's line must appear before b's.
 //
 // Both tasks use the same eight registers with different values, so a switch that
 // saved or restored one of them wrongly shows up as a wrong value in the other task.
 // Register Rn holds base + n: a wrong register, or two that were swapped, is caught.
 #include <stdint.h>
 #include "test_table.h"
-#include "uart.h"
 #include "main.h"
 
 #define PATTERN_A   0xAAAA0000u
 #define PATTERN_B   0x55550000u
-
-// How many times task a ran. Task b reads it.
-static volatile uint32_t a_runs;
 
 // Fill R4-R11 with base + 4 ... base + 11, sleep until the next period, then check
 // them. Returns 1 if all eight are unchanged, 0 if not.
@@ -70,10 +66,10 @@ __attribute__((naked)) static uint32_t regs_hold_over_sleep(__attribute__((unuse
   );
 }
 
-// Fill R4-R11 with base + 4 ... base + 11, work until *counter changes, then check
-// them. Returns 1 if all eight are unchanged, 0 if not.
-__attribute__((naked)) static uint32_t regs_hold_until_change(__attribute__((unused)) uint32_t base,
-                                                              __attribute__((unused)) volatile uint32_t* counter) {
+// Fill R4-R11 with base + 4 ... base + 11, work until end_tick, then check them.
+// Returns 1 if all eight are unchanged, 0 if not.
+__attribute__((naked)) static uint32_t regs_hold_until_tick(__attribute__((unused)) uint32_t base,
+                                                            __attribute__((unused)) uint32_t end_tick) {
   __asm volatile(
     "push {r4-r11, lr} \n"
     "add r4, r0, #4 \n"
@@ -84,11 +80,13 @@ __attribute__((naked)) static uint32_t regs_hold_until_change(__attribute__((unu
     "add r9, r0, #9 \n"
     "add r10, r0, #10 \n"
     "add r11, r0, #11 \n"
-    "ldr r2, [r1] \n"                   // the counter's value now
+    "mov r2, r0 \n"                     // the call below changes R0 and R1 only
+    "mov r3, r1 \n"
     "1: \n"
-    "ldr r3, [r1] \n"
-    "cmp r3, r2 \n"
-    "beq 1b \n"                         // unchanged: keep working
+    "svc #2 \n"                         // SVC_GET_TICK: the tick comes back in R1
+    "cmp r1, r3 \n"
+    "blo 1b \n"                         // before end_tick: keep working
+    "mov r0, r2 \n"
     "sub r3, r4, r0 \n"
     "cmp r3, #4 \n"
     "bne 9f \n"
@@ -125,25 +123,26 @@ static void regs_a_task(void) {
   uint32_t ok = 0u;
 
   for (;;) {
-    a_runs++;
     if (regs_hold_over_sleep(PATTERN_A)) {
       ok++;
-      uart_printf("a: registers ok %u\n", ok);
+      task_put_number("a: registers ok ", ok);
     } else {
-      uart_puts("a: registers wrong\n");
+      task_puts("a: registers wrong\n");
     }
   }
 }
 
 static void regs_b_task(void) {
   uint32_t ok = 0u;
+  uint32_t start = 0u;
 
   for (;;) {
-    if (regs_hold_until_change(PATTERN_B, &a_runs)) {
+    get_tick_count(&start);
+    if (regs_hold_until_tick(PATTERN_B, start + 10u)) {
       ok++;
-      uart_printf("b: registers ok %u\n", ok);
+      task_put_number("b: registers ok ", ok);
     } else {
-      uart_puts("b: registers wrong\n");
+      task_puts("b: registers wrong\n");
     }
     sleep_until_next_period();
   }

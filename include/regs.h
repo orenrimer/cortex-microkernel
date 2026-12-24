@@ -65,6 +65,10 @@
 #define MPU_RASR_ENABLE             1u                 // Region enable bit
 #define MPU_RASR_SIZE_POS           1u
 #define MPU_RASR_AP_POS             24u
+#define MPU_RASR_READ_WRITE         (0x3u << MPU_RASR_AP_POS)   // everyone may read and write
+#define MPU_RASR_READ_ONLY          (0x6u << MPU_RASR_AP_POS)   // everyone may read, nobody may write, not even the kernel
+#define MPU_RASR_C                  (1u << 17)         // normal memory. All 0 means "strongly ordered", where an unaligned access is a fault
+#define MPU_RASR_S                  (1u << 18)         // shareable: the usual setting for RAM
 #define MPU_RASR_XN                 (1u << 28)         // Instruction access disable bit: 0 = enabled, 1 = disabled
 #define MPU_CTRL_ENABLE             1u                 // Enables the MPU
 #define MPU_CTRL_PRIVDEFENA         (1u << 2)          // Enables privileged software access to the default memory map

@@ -9,7 +9,6 @@
 #include <stdint.h>
 #include "test_table.h"
 #include "boot.h"
-#include "uart.h"
 #include "main.h"
 
 // Exactly MAX_WRITE_LENGTH + 1 characters.
@@ -21,9 +20,10 @@ _Static_assert(sizeof(long_text) - 1u == MAX_WRITE_LENGTH + 1u, "long_text has t
 static char global_text[] = "global";
 
 static void try_write(const char* name, uint32_t start, uint32_t size) {
-  uart_printf("%s: [", name);
+  task_puts(name);
+  task_puts(": [");
   uint32_t status = task_write((const char*)start, size);
-  uart_printf("] %u\n", status);
+  task_put_number("] ", status);
 }
 
 static void writer_task(void) {
@@ -57,7 +57,7 @@ static void writer_task(void) {
   try_write("wraps around", 0xFFFFFFF0u, 32u);
 
   // A bad argument is an error, not a reason to stop the task.
-  uart_puts("writer: done\n");
+  task_puts("writer: done\n");
   for (;;) {
     sleep_until_next_period();
   }
@@ -69,7 +69,7 @@ static void other_task(void) {
   }
 }
 
-TEST_TASK_TABLE_CALLS(writer_task, "writer", 10u, CALLS_DEFAULT | CALL_BIT(SVC_WRITE),
+TEST_TASK_TABLE_CALLS(writer_task, "writer", 10u, TEST_CALLS,
                       other_task, "other", 10u, CALLS_DEFAULT);
 
 // The run ends at tick 15.

@@ -1,41 +1,40 @@
 // Test "cpsid": a task can't turn interrupts off.
 //
-//   clock:  period 10, the higher priority. It only counts its own runs.
+//   clock:  period 10, the higher priority. It prints its run number.
 //   masker: period 30, the lower priority.
 //
 // The masker runs CPSID i (the instruction that turns interrupts off) and then works,
-// without sleeping, until the clock task has run again. That needs a tick and a task
-// switch, so it only happens if the instruction was ignored. If interrupts were really
-// off, the loop would never end and the run would hit the runner's timeout.
+// without sleeping, for 10 ticks. The clock task must run in that time. Both need the tick
+// interrupt, so they only happen if the instruction was ignored. If interrupts were really
+// off, the masker's next system call would be a fault.
 #include <stdint.h>
 #include "test_table.h"
-#include "uart.h"
 #include "main.h"
 
-// How many times the clock task ran. The masker reads it.
-static volatile uint32_t clock_runs;
-
 static void clock_task(void) {
+  uint32_t runs = 0u;
+
   for (;;) {
-    clock_runs++;
+    runs++;
+    task_put_number("clock: run ", runs);
     sleep_until_next_period();
   }
 }
 
 static void masker_task(void) {
-  uint32_t tick = 0u;
+  uint32_t start = 0u;
+  uint32_t now = 0u;
 
   for (;;) {
-    get_tick_count(&tick);
-    uart_printf("masker: cpsid at tick %u\n", tick);
+    get_tick_count(&start);
+    task_put_number("masker: cpsid at tick ", start);
 
-    uint32_t seen = clock_runs;
     __asm volatile("cpsid i" : : : "memory");
-    while (clock_runs == seen) {
-    }
+    do {
+      get_tick_count(&now);
+    } while (now < start + 10u);
 
-    get_tick_count(&tick);
-    uart_printf("masker: still ticking at %u\n", tick);
+    task_put_number("masker: still ticking at ", now);
     sleep_until_next_period();
   }
 }

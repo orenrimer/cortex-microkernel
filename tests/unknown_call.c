@@ -7,17 +7,16 @@
 // The bad task sleeps once first, to show that it runs normally until the bad call.
 #include <stdint.h>
 #include "test_table.h"
-#include "uart.h"
 #include "main.h"
 
 static void bad_task(void) {
-  uart_puts("bad: started\n");
+  task_puts("bad: started\n");
   sleep_until_next_period();
 
-  uart_puts("bad: calling\n");
+  task_puts("bad: calling\n");
   // SVC_INVALID is the first number that isn't a call, also after calls are added.
   __asm volatile("svc %0" : : "i"(SVC_INVALID) : "r0", "r1", "memory");
-  uart_puts("bad: still running\n");
+  task_puts("bad: still running\n");
 
   for (;;) {
     sleep_until_next_period();
@@ -29,13 +28,13 @@ static void good_task(void) {
 
   for (;;) {
     runs++;
-    uart_printf("good: run %u\n", runs);
+    task_put_number("good: run ", runs);
     sleep_until_next_period();
   }
 }
 
 TEST_TASK_TABLE_CALLS(bad_task, "bad", 10u, 0xFFFFFFFFu,
-                      good_task, "good", 10u, CALLS_DEFAULT);
+                      good_task, "good", 10u, TEST_CALLS);
 
 // The run ends at tick 45.
 const uint32_t run_ticks = 45u;

@@ -6,45 +6,43 @@
 // What it shows:
 //  - each task runs once in each of its periods. The run ends at tick 95, so fast
 //    runs 10 times (ticks 0, 10 ... 90) and slow starts 4 times (ticks 0, 30, 60, 90).
-//  - the fast task preempts the slow one. In each period the slow task waits, without
-//    sleeping, until it sees that the fast task ran again. It can only see that if the
-//    fast task took the CPU away from it in the middle of its work.
+//  - the fast task preempts the slow one. In each period the slow task works, without
+//    sleeping, for 10 ticks. The fast task's next period starts in that time, so its line
+//    must appear between the slow task's two lines.
 //  - nobody misses a deadline.
 //
-// The slow task's work has no loop count: it ends when the fast task has run, so the
-// result doesn't change with the compiler.
+// The slow task's work is measured in ticks, not in loop passes, so the result doesn't
+// change with the compiler.
 #include <stdint.h>
 #include "test_table.h"
-#include "uart.h"
 #include "main.h"
 
-// How many times the fast task ran. The slow task reads it.
-static volatile uint32_t fast_runs;
-
 static void fast_task(void) {
+  uint32_t runs = 0u;
+
   for (;;) {
-    fast_runs++;
-    uart_printf("fast: run %u\n", fast_runs);
+    runs++;
+    task_put_number("fast: run ", runs);
     sleep_until_next_period();
   }
 }
 
 static void slow_task(void) {
   uint32_t runs = 0u;
-  uint32_t preempted = 0u;
+  uint32_t start = 0u;
+  uint32_t now = 0u;
 
   for (;;) {
     runs++;
-    uart_printf("slow: run %u\n", runs);
+    task_put_number("slow: run ", runs);
 
-    // Work until the fast task has run once more. That takes until the fast task's
-    // next period starts, and it means this task was preempted.
-    uint32_t seen = fast_runs;
-    while (fast_runs == seen) {
-    }
+    // Work until the fast task's next period has started.
+    get_tick_count(&start);
+    do {
+      get_tick_count(&now);
+    } while (now < start + 10u);
 
-    preempted++;
-    uart_printf("slow: preempted %u\n", preempted);
+    task_put_number("slow: done at tick ", now);
     sleep_until_next_period();
   }
 }

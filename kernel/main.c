@@ -7,6 +7,7 @@
 #include "config.h"
 #include "TCB.h"
 #include "main.h"
+#include "mpu.h"
 #include "task_table.h"
 
 
@@ -42,7 +43,7 @@ static void check_task_table(void) {
     const TASK_ENTRY* t = &task_table[i];
     uint32_t size = t->stackSize;
 
-    // a power of 2 has a single bit set, so size & (size - 1) is 0
+    // check task stack size is power of 2 
     if (size == 0u || (size & (size - 1u)) != 0u) {
       uart_printf("task table: task %s: the stack size must be a power of 2\n", t->name);
       halt();
@@ -430,6 +431,7 @@ __attribute__((used)) static uint32_t* pick_next_task(void) {
   }
 
   curr_task->state = RUNNING;
+  mpu_set_task_stack(curr_task->task_data);
   return curr_task->pTopOfStack;
 }
 
@@ -488,6 +490,8 @@ int main(void) {
                 tcb->pTopOfStack[TASK_FRAME_WORDS - 2u], tcb->pTopOfStack[TASK_FRAME_WORDS - 3u],
                 tcb->pTopOfStack[TASK_FRAME_WORDS - 1u]);
   }
+
+  init_mpu();
 
   // start the tick and the first task. This never returns.
   __asm volatile("svc #0");     // SVC_INIT
