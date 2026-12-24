@@ -1,0 +1,12 @@
+# A task writes to the SysTick control register. The CPU refuses it with a BusFault.
+# See tests/kernel_reg.c.
+kernel: boot
+attacker: started
+good: running
+attacker: writing
+# Exception 3 is HardFault: BusFault isn't enabled yet, so it is raised as a HardFault.
+# CFSR 0x8200: a precise data bus error (0x0200), and BFAR holds its address (0x8000).
+*** unhandled exception 3  CFSR=0x00008200
+BFAR=0xE000E010
+!attacker: the write worked
+!kernel: halt

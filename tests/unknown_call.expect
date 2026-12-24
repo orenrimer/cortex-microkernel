@@ -1,0 +1,16 @@
+# A task makes a call with an unknown number at tick 10. It is stopped, and the other
+# task keeps its period. The run ends at tick 45. See tests/unknown_call.c.
+kernel: boot
+bad: started
+good: run 1
+bad: calling
+task bad: stopped
+# ticks 10, 20, 30 and 40
+good: run 2
+good: run 5
+ticks: 45
+good: missed 0
+kernel: halt
+!bad: still running
+!task good: stopped
+!unhandled exception

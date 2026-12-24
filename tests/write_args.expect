@@ -1,0 +1,20 @@
+# task_write with good and bad arguments. What the call printed is between the brackets.
+# A refused call prints nothing and returns 2 (SVC_ERR_BAD_ARG). See tests/write_args.c.
+kernel: boot
+constant: [hello] 0
+own stack: [local] 0
+longest: [0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef] 0
+empty: [] 0
+too long: [] 2
+kernel stack: [] 2
+global: [] 2
+other task: [] 2
+one byte past the stack: [] 2
+one byte before the stack: [] 2
+one byte past the code: [] 2
+wraps around: [] 2
+writer: done
+ticks: 15
+kernel: halt
+!stopped
+!unhandled exception

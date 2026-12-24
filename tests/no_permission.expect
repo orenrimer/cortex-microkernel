@@ -1,0 +1,18 @@
+# A task without permission for task_write calls it at tick 10. Nothing is printed, the
+# task is stopped, and the other task, which has the permission, keeps its period.
+# The run ends at tick 45. See tests/no_permission.c.
+kernel: boot
+bad: started
+good: run 1
+bad: calling
+task bad: stopped
+# ticks 10, 20, 30 and 40
+good: run 2
+good: run 5
+ticks: 45
+good: missed 0
+kernel: halt
+!secret
+!bad: still running
+!task good: stopped
+!unhandled exception

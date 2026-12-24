@@ -1,0 +1,14 @@
+# A task tries to turn interrupts off with CPSID i. The CPU ignores it: the tick and the
+# task switches go on. The run ends at tick 45. See tests/cpsid.c.
+kernel: boot
+masker: cpsid at tick 0
+masker: still ticking at 10
+# the masker's next period
+masker: cpsid at tick 30
+masker: still ticking at 40
+ticks: 45
+clock: missed 0
+masker: missed 0
+kernel: halt
+!stopped
+!unhandled exception
